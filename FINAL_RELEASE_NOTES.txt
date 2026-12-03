@@ -1,0 +1,41 @@
+FINAL STABLE V2.4.7 — ADAPTIVE STABLE
+
+This release hardens the restore workflow and fixes Arduino startup ADC measurement stability across Arduino, Edge Gateway, Flask, and dashboard.
+
+Key behavior:
+- A stale QUEUED/CLAIMED/SENT POWER|RESTORE command older than 15 seconds is automatically marked STALE_INFLIGHT_RECOVERED so it cannot permanently block future restores.
+- If the Arduino successfully restores power but its CMD_ACK is lost, fresh telemetry (relay ON + NORMAL) reconciles the command to COMPLETED.
+- If a restore remains pending and the Arduino continues reporting a real OPEN/SHORT trip for at least 3 seconds, the command is reconciled to a failed blocked restore instead of remaining SENT forever.
+- No restore timeout or reconciliation action itself energizes the relay; only the Arduino controls physical power.
+- The existing 12-second command watchdog remains active as a transport safety net.
+- Arduino controlled restore still requires fresh calibration and performs the physical safety check before leaving the relay ON.
+
+Before experimental use:
+1. Flash the supplied Arduino firmware.
+2. Start the Flask server with run_server.bat.
+3. Start the Edge Gateway with run_edge_gateway.bat.
+4. Confirm fresh telemetry and SYSTEM STANDBY — POWER OFF after startup calibration.
+5. Test RESTORE POWER and inspect both the dashboard command log and gateway console.
+6. Run docs/TEST_PLAN.md on the actual hardware.
+
+Do not use historical SQLite measurements as V2.4.4 validation data.
+Do not place real SECRET_KEY or EDGE_DEVICE_TOKEN values in the release archive or source control.
+
+Previous V2.4.4 startup calibration fix:
+- V2.4.2 could report LINE_NOT_STABLE even when healthy current was valid and stable because healthy A/B points were hard-rejected below 2.80 V.
+- V2.4.4 accepts the prototype's scaled healthy point voltage (minimum 1.00 V), learns the healthy A/B level, and classifies relative to it.
+- Added voltage stability diagnostics and exact failure-reason telemetry.
+
+
+V2.4.5 additions:
+- Arduino voltage inputs use ADC channel settling plus 8-sample averaging.
+- Healthy voltage stability uses the complete 40-sample calibration window.
+- Calibration failure telemetry explicitly reports POWERSTATE|CALIBRATION_FAILED.
+- LCD remains in CAL FAILED / POWER OFF after an unsuccessful startup calibration.
+- A duplicate Flask serial parser call was removed.
+- Admin/Manager can use RETRY STARTUP CALIBRATION without resetting the controller.
+
+
+V2.4.6: startup retry is enabled whenever the Arduino is connected, isolated, and CAL_READY=0; dashboard now polls QUEUED_FOR_EDGE commands. Fault records preserve detected/latest/peak current, A/B voltage ranges, threshold, and sample count. RESPONSE PROGRESS displays the stored evidence. OPEN freezes current-flow animation; SHORT uses fast red flow.
+
+V2.4.7: SHORT zone classification now prioritizes the physical A/B voltage pattern; current-only fallback was removed. Server fault reconciliation trusts the latched Arduino fault zone to prevent simultaneous wrong-zone workflows.

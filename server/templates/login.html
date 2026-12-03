@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Transmission Operations Login</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="login-body">
+<div class="login-card">
+  <div class="brand">GRID<span>OPS</span></div>
+  <div class="muted">SMART FAULT DETECTION & CONTROL</div>
+  <h1>Operations Login</h1>
+
+  {% if error %}
+  <div class="error">{{ error }}</div>
+  {% endif %}
+
+  <form method="post" action="/login">
+    <label>Username</label>
+    <input name="username" autocomplete="username" required>
+
+    <label>Password</label>
+    <input name="password" type="password" autocomplete="current-password" required>
+
+    <button class="primary wide">SIGN IN</button>
+  </form>
+
+  <div class="login-note">
+    Prototype accounts are listed in README.md.
+    Change all default passwords before online use.
+  </div>
+</div>
+</body>
+</html>

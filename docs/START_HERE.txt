@@ -1,0 +1,22 @@
+SMART FAULT INDUSTRY — START HERE (FINAL STABLE V2)
+
+1. Extract the ZIP into a new folder.
+2. Open config.env.
+3. Set ARDUINO_PORT to your real Arduino COM port.
+4. Set a strong SECRET_KEY.
+5. Set a strong EDGE_DEVICE_TOKEN.
+6. Keep LOCAL_SERIAL=0 for the USB -> Edge Gateway architecture.
+7. Upload arduino/smart_fault_industry_FINAL.ino once.
+8. Start run_server.bat.
+9. Start run_edge_gateway.bat in another window.
+10. Open http://127.0.0.1:5000.
+11. Login with a prototype account (change all default passwords before online use).
+12. Verify LIVE telemetry.
+13. On every Arduino boot, the relay stays OFF while ACS712 zero-current calibration runs automatically.
+14. Immediately after zero calibration, the firmware briefly energizes the healthy prototype load, verifies both monitored points are HIGH and learns the OPEN-current threshold from the healthy operating current. No dashboard action is required.
+15. The dashboard displays the learned OPEN threshold.
+16. Use ZONE CALIBRATION only when the line is normal and there are no active unresolved faults. This calibration remains dashboard-controlled.
+17. Fault workflow: DETECTED -> automatic technician assignment -> technician ACKNOWLEDGED -> physical repair -> technician RESOLVED -> Admin/Manager RESTORE POWER -> Arduino controlled restore test.
+18. Admin/Manager may not mark a technician fault RESOLVED. Only the assigned technician can do that.
+19. Use DOWNLOAD FAULT CSV in the Audit / Command Log panel to export complete fault/action history.
+20. Run docs/TEST_PLAN.md before presentation/hardware demonstration.

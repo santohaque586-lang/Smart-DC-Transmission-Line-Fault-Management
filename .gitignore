@@ -1,0 +1,27 @@
+# --- secrets and local configuration (never commit these) ---
+config.env
+.env
+
+# --- databases (contain user accounts and password hashes) ---
+*.db
+*.sqlite
+*.sqlite3
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
+
+# --- editor / OS junk ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- local archives and backups ---
+*.zip
+*.rar
+*.bak
+*.orig

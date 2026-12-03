@@ -1,0 +1,545 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Fault Industry Operations</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <div class="brand">GRID<span>OPS</span></div>
+    <div class="subbrand">SMART TRANSMISSION FAULT MANAGEMENT PLATFORM</div>
+  </div>
+  <div class="top-right">
+    <span id="connection" class="pill offline">OFFLINE</span>
+    <span id="userBadge" class="pill">USER</span>
+    <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="ghost">LOGOUT</button></form>
+  </div>
+</header>
+
+<main class="page">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">CONTROL • PROTECTION • RESPONSE</div>
+      <h1>Transmission Operations Center</h1>
+      <p>5 V educational prototype • presentation corridor: Power Plant → Zone A → Zone B → Zone C → Receiving Grid</p>
+    </div>
+    <div class="clock-block"><span>LAST TELEMETRY</span><div class="clock" id="clock">--:--:--</div></div>
+  </section>
+
+  <section class="corridor-panel">
+    <div class="panel-head corridor-head">
+      <div><h2>LIVE TRANSMISSION CORRIDOR</h2><span class="muted">Continuous hardware telemetry • no manual fault simulation</span></div>
+      <div class="corridor-state" id="corridorState">SYSTEM STANDBY</div>
+    </div>
+    <div class="corridor">
+      <div class="node source" id="nodeSource">
+        <div class="node-icon">⚡</div>
+        <div class="node-title">POWER PLANT</div>
+        <div class="node-sub">5 V SOURCE</div>
+        <div class="node-value" id="sourceValue">5.00 V</div>
+      </div>
+      <div class="line"><span></span></div>
+      <div class="node" id="nodeA">
+        <div class="node-title">ZONE A</div>
+        <div class="node-sub">SOURCE-SIDE ZONE</div>
+        <div class="node-value" id="zoneA">NORMAL</div>
+      </div>
+      <div class="line"><span></span></div>
+      <div class="node" id="nodeB">
+        <div class="node-title">ZONE B</div>
+        <div class="node-sub">MID-LINE ZONE</div>
+        <div class="node-value" id="zoneB">NORMAL</div>
+      </div>
+      <div class="line"><span></span></div>
+      <div class="node" id="nodeC">
+        <div class="node-title">ZONE C</div>
+        <div class="node-sub">RECEIVING-SIDE ZONE</div>
+        <div class="node-value" id="zoneC">NORMAL</div>
+      </div>
+      <div class="line"><span></span></div>
+      <div class="node load" id="nodeGrid">
+        <div class="node-icon">▣</div>
+        <div class="node-title">RECEIVING GRID</div>
+        <div class="node-sub">5 V LOAD</div>
+        <div class="node-value">LOAD</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="metrics">
+    <div class="metric"><span>POINT A</span><strong id="a">--</strong><small>V</small></div>
+    <div class="metric"><span>POINT B</span><strong id="b">--</strong><small>V</small></div>
+    <div class="metric"><span>LINE CURRENT</span><strong id="current">--</strong><small>A</small></div>
+    <div class="metric"><span>STATUS</span><strong id="status">OFFLINE</strong></div>
+    <div class="metric"><span>RELAY</span><strong id="relay">UNKNOWN</strong></div>
+    <div class="metric"><span>OPEN THRESHOLD</span><strong id="openThreshold">--</strong><small>A</small></div>
+    <div class="metric wide-metric"><span>TRIP CAUSE</span><strong id="faultCause">NONE</strong></div>
+    <div class="metric wide-metric"><span>CALIBRATION</span><strong id="calibration">UNKNOWN</strong></div>
+  </section>
+
+  <section class="panel tech-message" id="techMessage" style="display:none">
+    <div class="tech-message-icon">!</div>
+    <div><strong id="techMessageTitle">NEW TECHNICIAN ASSIGNMENT</strong><div id="techMessageBody">A fault has been assigned to you.</div></div>
+  </section>
+
+  <section class="panel chart-suite">
+    <div class="panel-head"><div><h2>LIVE TELEMETRY TRENDS</h2><span class="muted">Last 120 samples • voltage/current axes shown independently</span></div><span id="sampleCount">0 samples</span></div>
+    <div class="chart-grid">
+      <div class="chart-card"><div class="chart-title"><b>POINT A VOLTAGE</b><span>V</span></div><canvas id="chartA" width="620" height="240"></canvas></div>
+      <div class="chart-card"><div class="chart-title"><b>POINT B VOLTAGE</b><span>V</span></div><canvas id="chartB" width="620" height="240"></canvas></div>
+      <div class="chart-card"><div class="chart-title"><b>LINE CURRENT</b><span>A</span></div><canvas id="chartCurrent" width="620" height="240"></canvas></div>
+    </div>
+  </section>
+
+  <section class="grid two-col">
+    <div class="panel">
+      <div class="panel-head"><div><h2>AUTHORIZED POWER CONTROL</h2><span class="muted">Power control is restricted to Admin / Manager.</span></div></div>
+      <div class="control-row">
+        <button id="tripBtn" class="danger">EMERGENCY TRIP</button>
+        <button id="restoreBtn" class="success">RESTORE POWER</button>
+        <button id="zoneCalBtn" class="warning">ZONE CALIBRATION</button>
+        <button id="startupCalBtn" class="warning">RETRY STARTUP CALIBRATION</button>
+        <button id="cancelCalBtn" class="danger">CANCEL CALIBRATION</button>
+      </div>
+      <div class="cal-note"><b>Automatic sensor calibration:</b> the Arduino performs ACS712 zero calibration and automatically learns the open-current threshold during safe boot with the relay OFF. No dashboard action is required.</div>
+      <div id="controlMsg" class="message">Fault repair and power restoration are separate authorizations.</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><div><h2>ZONE TECHNICIAN ASSIGNMENT</h2><span class="muted">Active technician responsible for each zone</span></div></div>
+      <div class="technician-grid">
+        <div class="tech-card"><span>ZONE A</span><b id="techA">--</b></div>
+        <div class="tech-card"><span>ZONE B</span><b id="techB">--</b></div>
+        <div class="tech-card"><span>ZONE C</span><b id="techC">--</b></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid two-col">
+    <div class="panel">
+      <div class="panel-head"><div><h2>ACTIVE EMERGENCY ALERTS</h2><span class="muted">Technicians acknowledge and resolve their own assigned faults.</span></div><span id="alertCount" class="count-badge">0</span></div>
+      <div id="alerts"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><div><h2>RESPONSE PROGRESS</h2><span class="muted">Visible to Admin and Managers; Technician sees their own history.</span></div></div>
+      <div id="responseProgress"></div>
+    </div>
+  </section>
+
+  <section class="grid two-col">
+    <div class="panel">
+      <div class="panel-head"><div><h2>SERVICE / MAINTENANCE</h2><span class="muted">Structured follow-up work after fault response</span></div></div>
+      <div class="form-row">
+        <select id="serviceZone"><option>ZONE A</option><option>ZONE B</option><option>ZONE C</option></select>
+        <select id="servicePriority"><option>LOW</option><option selected>NORMAL</option><option>HIGH</option><option>CRITICAL</option></select>
+        <input id="serviceTitle" placeholder="Service ticket title">
+      </div>
+      <textarea id="serviceDescription" placeholder="Describe the fault/service requirement"></textarea>
+      <button id="createServiceBtn" class="primary" onclick="createService()">CREATE SERVICE TICKET</button>
+      <div id="serviceMsg" class="message"></div>
+      <div id="services"></div>
+    </div>
+
+    <div class="panel" id="adminPanel">
+  <div class="panel-head">
+    <div>
+      <h2>USER / ROLE REGISTRY</h2>
+      <span class="muted" id="registryNote">Admin creates accounts • Manager blocks / unblocks accounts</span>
+    </div>
+  </div>
+
+  <div class="form-row" id="createUserRow">
+    <input id="newUsername" placeholder="New username">
+    <input id="newPassword" type="password" placeholder="Password (min 8 characters)">
+    <select id="newRole">
+      <option value="viewer">VIEWER / CONSUMER</option>
+      <option value="technician">TECHNICIAN</option>
+      <option value="manager">MANAGER</option>
+      <option value="admin">ADMIN</option>
+    </select>
+  </div>
+
+  <button class="primary" id="addUserBtn" onclick="createUser()">ADD USER</button>
+  <div id="userMsg" class="message"></div>
+
+  <div id="users"></div>
+</div>
+  </section>
+
+  <section class="panel logs-panel" id="logsPanel">
+    <div class="panel-head">
+      <div><h2>AUDIT / COMMAND LOG</h2><span class="muted">Accountability history: logins, fault states, technician actions, commands and restore results.</span></div>
+      <div class="log-actions"><a class="ghost-btn" href="/api/export/faults.csv">DOWNLOAD FAULT CSV</a><button class="ghost" onclick="loadLogs()">REFRESH</button></div>
+    </div>
+    <div class="logs-grid">
+      <div class="log-card"><div class="log-card-title">AUDIT EVENTS</div><div class="table-wrap"><table><thead><tr><th>TIME</th><th>USER</th><th>EVENT</th><th>DETAILS</th></tr></thead><tbody id="eventRows"></tbody></table></div></div>
+      <div class="log-card"><div class="log-card-title">COMMANDS</div><div class="table-wrap"><table><thead><tr><th>ID</th><th>TIME</th><th>REQUESTED BY</th><th>COMMAND</th><th>STATUS</th><th>RESULT</th></tr></thead><tbody id="commandRows"></tbody></table></div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+let me = null;
+let historyData = [];
+let liveData = null;
+let lastAlertRenderKey = "";
+let lastHistoryRenderKey = "";
+let refreshInFlight = false;
+let lastRefreshError = "";
+
+async function api(url, options={}) {
+  const opts = {...options, headers:{...(options.headers||{})}};
+  if (opts.method && opts.method.toUpperCase() !== "GET" && me && me.csrf_token) opts.headers["X-CSRF-Token"] = me.csrf_token;
+  const r = await fetch(url, opts);
+  if (r.status === 401) { window.location = "/login"; throw new Error("login_required"); }
+  const data = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(data.message || data.error || ("HTTP "+r.status));
+  return data;
+}
+
+function esc(v) {
+  return String(v ?? "").replace(/[&<>'"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;","\"":"&quot;"}[c]));
+}
+function setText(id, value) { const el=document.getElementById(id); if(el) el.textContent=value; }
+function fmt(v,n=2){ return v===null||v===undefined||v===""?"--":Number(v).toFixed(n); }
+function dt(v){ if(!v) return "--"; const d=new Date(v); return Number.isNaN(d.getTime())?String(v):d.toLocaleString(); }
+function statusClass(v){ return String(v||"").toLowerCase().replace(/[^a-z0-9]+/g,"-"); }
+
+async function loadMe() {
+  me = await api("/api/me");
+  setText("userBadge", me.username + " • " + me.role.toUpperCase());
+  document.getElementById("adminPanel").style.display = (me.role === "admin" || me.role === "manager") ? "block" : "none";
+  const canCreate = me.role === "admin";
+  document.getElementById("createUserRow").style.display = canCreate ? "" : "none";
+  document.getElementById("addUserBtn").style.display = canCreate ? "" : "none";
+  document.getElementById("createServiceBtn").style.display = me.role === "viewer" ? "none" : "inline-block";
+  const control = ["tripBtn","restoreBtn","zoneCalBtn","startupCalBtn","cancelCalBtn"];
+  control.forEach(id => document.getElementById(id).style.display = (me.role === "admin" || me.role === "manager") ? "inline-block" : "none");
+}
+
+async function loadLive() {
+  const d = await api("/api/live");
+  const online = !!d.arduino_connected && d.status !== "OFFLINE";
+  const conn = document.getElementById("connection");
+  conn.textContent = online ? "LIVE" : "OFFLINE";
+  conn.className = "pill " + (online ? "online" : "offline");
+
+  setText("a", fmt(d.a) + " V");
+  setText("b", fmt(d.b) + " V");
+  setText("current", fmt(d.current,3) + " A");
+  setText("status", d.status || "OFFLINE");
+  setText("relay", d.relay || "UNKNOWN");
+  setText("openThreshold", fmt(d.open_threshold,3));
+  setText("calibration", d.calibration || "AUTO / UNKNOWN");
+  setText("faultCause", d.fault_type && d.fault_type !== "NONE" ? (d.fault_type + (d.fault_zone && d.fault_zone !== "NONE" ? " • " + d.fault_zone : "")) : "NONE");
+  liveData = d;
+  const powerState = d.power_state || (d.status === "NORMAL" ? "ONLINE" : d.relay === "TRIPPED" ? "TRIPPED_UNKNOWN" : "OFFLINE");
+  const corridorPanel = document.querySelector(".corridor-panel");
+  if(corridorPanel){
+    corridorPanel.classList.remove("flow-normal","flow-open","flow-short","flow-off");
+    if(d.status === "SHORT") corridorPanel.classList.add("flow-short");
+    else if(d.status === "OPEN") corridorPanel.classList.add("flow-open");
+    else if(d.relay === "ON" && d.status === "NORMAL") corridorPanel.classList.add("flow-normal");
+    else corridorPanel.classList.add("flow-off");
+  }
+
+  const corridor = {
+    ONLINE: "POWER ONLINE",
+    STANDBY_OFF: "SYSTEM STANDBY — POWER OFF",
+    CALIBRATING: "CALIBRATING — POWER ISOLATED",
+    CALIBRATION_FAILED: "CALIBRATION FAILED — POWER OFF",
+    FAULT_CANDIDATE: "FAULT CHECK — POWER ONLINE",
+    FAULT_TRIPPED: "PROTECTION ISOLATED",
+    MANUAL_TRIP: "MANUAL TRIP — POWER OFF",
+    TRIPPED_UNKNOWN: "PROTECTION ISOLATED",
+    OFFLINE: "DEVICE OFFLINE"
+  }[powerState] || "SYSTEM STANDBY";
+  setText("corridorState", corridor);
+
+  ["nodeA","nodeB","nodeC"].forEach(id => document.getElementById(id).classList.remove("fault","warning-state"));
+  ["zoneA","zoneB","zoneC"].forEach(id => setText(id, "NORMAL"));
+  if (d.zone === "ZONE A") { document.getElementById("nodeA").classList.add("fault"); setText("zoneA", d.status); }
+  if (d.zone === "ZONE B") { document.getElementById("nodeB").classList.add("fault"); setText("zoneB", d.status); }
+  if (d.zone === "ZONE C") { document.getElementById("nodeC").classList.add("fault"); setText("zoneC", d.status); }
+  if (d.relay === "TRIPPED" && d.zone === "NONE") document.getElementById("nodeSource").classList.add("warning-state");
+
+  if(me && (me.role === "admin" || me.role === "manager")){
+    const restore = document.getElementById("restoreBtn");
+    const zoneCal = document.getElementById("zoneCalBtn");
+    const cancelCal = document.getElementById("cancelCalBtn");
+    const startupCal = document.getElementById("startupCalBtn");
+    restore.disabled = !(d.arduino_connected && d.calibration_ready && d.relay === "TRIPPED" && d.power_state !== "CALIBRATING");
+    restore.title = restore.disabled ? "Restore is available only after Arduino reports CAL_READY=1 and power is safely isolated." : "Run the controlled restore test.";
+    zoneCal.disabled = !(d.arduino_connected && d.calibration_ready && d.relay === "ON" && d.status === "NORMAL" && !d.calibration_running);
+    startupCal.disabled = !(d.arduino_connected && !d.calibration_running);
+    startupCal.title = startupCal.disabled ? "Available whenever the Arduino is connected and not already calibrating." : "Run startup calibration again without rebooting the Arduino (power is turned OFF during calibration).";
+    cancelCal.disabled = !(d.arduino_connected && d.calibration_running);
+  }
+
+  if (d.timestamp) setText("clock", new Date(d.timestamp).toLocaleTimeString());
+}
+
+async function loadHistory() {
+  const next = await api("/api/history");
+  const key = JSON.stringify(next.slice(-120));
+  if(key === lastHistoryRenderKey) return;
+  lastHistoryRenderKey = key;
+  historyData = next;
+  setText("sampleCount", historyData.length + " samples");
+  drawAllCharts();
+}
+
+function drawLineGraph(canvasId, key, unit, lineColor, minFloor=0) {
+  const c=document.getElementById(canvasId); if(!c) return;
+  const ctx=c.getContext("2d"); const w=c.width,h=c.height;
+  ctx.clearRect(0,0,w,h); ctx.font="12px Segoe UI";
+  ctx.fillStyle="#71849a"; ctx.strokeStyle="#263c55"; ctx.lineWidth=1;
+  const vals=historyData.map(x=>Number(x[key])).filter(Number.isFinite);
+  if(!vals.length){ ctx.fillText("Waiting for telemetry...",18,32); return; }
+  let min=Math.min(...vals), max=Math.max(...vals);
+  min=Math.min(minFloor, Math.floor((min-0.05)*10)/10); max=Math.max(min+0.2, Math.ceil((max+0.05)*10)/10);
+  const pad={l:50,r:16,t:18,b:32}; const pw=w-pad.l-pad.r, ph=h-pad.t-pad.b;
+  for(let i=0;i<=4;i++){
+    const y=pad.t+ph*i/4; ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(w-pad.r,y); ctx.stroke();
+    const v=max-(max-min)*i/4; ctx.fillText(v.toFixed(2),7,y+4);
+  }
+  ctx.fillText("0",pad.l,h-8); ctx.fillText(unit,w-26,h-8);
+  ctx.strokeStyle=lineColor; ctx.lineWidth=3; ctx.beginPath();
+  vals.forEach((v,i)=>{ const x=pad.l+pw*i/Math.max(1,vals.length-1); const y=pad.t+ph*(max-v)/(max-min); i?ctx.lineTo(x,y):ctx.moveTo(x,y); }); ctx.stroke();
+  const last=vals[vals.length-1]; const lx=w-pad.r; const ly=pad.t+ph*(max-last)/(max-min); ctx.fillStyle=lineColor; ctx.beginPath(); ctx.arc(lx,ly,4,0,Math.PI*2); ctx.fill();
+}
+function drawAllCharts(){ drawLineGraph("chartA","a","V","#22d3ee",0); drawLineGraph("chartB","b","V","#60a5fa",0); drawLineGraph("chartCurrent","current","A","#34d399",0); }
+
+function alertCard(a, isHistory=false){
+  const assigned = a.assigned_to || "UNASSIGNED";
+  let actions="";
+  if(!isHistory && me.role === "technician" && assigned === me.username){
+    if(a.state === "NEW") actions += `<button onclick="alertAction(${a.id},'ack')">ACKNOWLEDGE</button>`;
+    if(a.state === "ACKNOWLEDGED") actions += `<button onclick="alertAction(${a.id},'resolve')">RESOLVED</button>`;
+  }
+  return `<div class="alert ${statusClass(a.severity)} ${isHistory?'history-alert':''}">
+    <div class="alert-main">
+      <div class="alert-top"><b>#${a.id} ${esc(a.severity)} • ${esc(a.status)} • ${esc(a.zone)}</b><span class="state-chip ${statusClass(a.state)}">${esc(a.state)}</span></div>
+      <div class="alert-meta">Detected ${esc(dt(a.created_at))} • Assigned <b>${esc(assigned)}</b></div>
+      <div class="fault-values"><span>I <b>${fmt(a.current,3)} A</b></span><span>A <b>${fmt(a.point_a,2)} V</b></span><span>B <b>${fmt(a.point_b,2)} V</b></span><span>OPEN TH <b>${fmt(a.detected_open_threshold,3)} A</b></span></div>
+      <div class="alert-meta">ACK: ${esc(a.acknowledged_by||"Pending")} ${a.acknowledged_at?"• "+esc(dt(a.acknowledged_at)):""} • Resolved: ${esc(a.resolved_by||"Pending")} ${a.resolved_at?"• "+esc(dt(a.resolved_at)):""}</div>
+    </div>
+    <div class="alert-actions">${actions || (isHistory ? '<span class="done-text">RESPONSE LOGGED</span>' : '<span class="muted">TECHNICIAN ACTION REQUIRED</span>')}</div>
+  </div>`;
+}
+
+async function loadAlerts(liveArg=liveData){
+  const data=await api("/api/alerts"); const active=data.active||[], history=data.history||[];
+  setText("alertCount", data.active_count ?? active.length);
+  const live=liveArg || liveData || {};
+  const renderKey=JSON.stringify({active,history:history.slice(0,8),power_state:live.power_state,relay:live.relay,fault_type:live.fault_type,fault_zone:live.fault_zone});
+  if(renderKey === lastAlertRenderKey) {
+    // Assignment notifications are still checked even when the DOM does not change.
+    if(me.role === "technician") maybeNotifyAssigned(active);
+    return;
+  }
+  lastAlertRenderKey=renderKey;
+  const box=document.getElementById("alerts");
+  if(!active.length){
+    let body='<div class="empty">No active faults.</div>';
+    if(live.power_state === "STANDBY_OFF"){
+      body += '<div class="alert normal"><div class="alert-main"><b>SYSTEM STANDBY — POWER OFF</b><div class="alert-meta">Protection is healthy and intentionally de-energized after successful startup calibration.</div><div class="alert-meta">Admin / Manager may use RESTORE POWER to run the controlled re-energization check.</div></div></div>';
+    } else if(live.power_state === "CALIBRATION_FAILED"){
+      body += '<div class="alert high"><div class="alert-main"><b>STARTUP CALIBRATION FAILED — POWER REMAINS OFF</b><div class="alert-meta">The Arduino has not established a valid healthy-load/open-current baseline for this boot.</div><div class="alert-meta">RESTORE is blocked until calibration succeeds. Check the Edge Gateway calibration log, then retry calibration or reboot the controller.</div></div></div>';
+    } else if(live.power_state === "FAULT_TRIPPED"){
+      const resolved=history.find(a=>a.state==="RESOLVED"&&a.status===live.fault_type&&a.zone===live.fault_zone&&a.resolved_by&&a.resolved_at);
+      if(resolved) body += `<div class="alert high"><div class="alert-main"><b>FAULT WORKFLOW COMPLETE — POWER REMAINS OFF</b><div class="alert-meta">Trip cause: ${esc(live.fault_type||"PROTECTION")}${live.fault_zone&&live.fault_zone!=="NONE"?" • "+esc(live.fault_zone):""}</div><div class="alert-meta">Waiting for Admin / Manager controlled restore after technician resolution by ${esc(resolved.resolved_by)}.</div></div></div>`;
+      else body += '<div class="alert critical"><div class="alert-main"><b>FAULT ACTIVE — WORKFLOW RECORD MISSING</b><div class="alert-meta">Arduino reports a latched protection fault but no matching workflow row exists.</div><div class="alert-meta">Power remains isolated; do not assume the fault is repaired.</div></div></div>';
+    } else if(live.power_state === "MANUAL_TRIP"){
+      body += '<div class="alert high"><div class="alert-main"><b>MANUAL TRIP — POWER REMAINS OFF</b><div class="alert-meta">Emergency trip is active. Admin / Manager may use controlled RESTORE POWER.</div></div></div>';
+    } else if(live.power_state === "TRIPPED_UNKNOWN"){
+      body += '<div class="alert high"><div class="alert-main"><b>PROTECTION STATE UNCERTAIN — POWER OFF</b><div class="alert-meta">Relay is isolated but the Arduino did not provide a recognized cause.</div><div class="alert-meta">Verify the device before restoring power.</div></div></div>';
+    }
+    box.innerHTML=body;
+  } else box.innerHTML=active.map(a=>alertCard(a,false)).join("");
+
+  const progress=document.getElementById("responseProgress");
+  const combined=active.slice(0,6).concat(history.slice(0,8));
+  if(!combined.length) progress.innerHTML='<div class="empty">No fault history yet.</div>';
+  else progress.innerHTML=combined.map(a=>`<div class="progress-row"><div class="progress-head"><b>#${a.id} ${esc(a.zone)} • ${esc(a.status)}</b><span>${esc(a.state)}</span></div><div class="fault-evidence"><div class="evidence-title">FAULT ELECTRICAL EVIDENCE <span>${esc(a.fault_samples||1)} samples stored</span></div><div class="evidence-grid"><span>Detected I <b>${fmt(a.detected_current,3)} A</b></span><span>Latest I <b>${fmt(a.current,3)} A</b></span><span>Peak I <b>${fmt(a.peak_current,3)} A</b></span><span>Point A <b>${fmt(a.detected_point_a,2)} V</b></span><span>Point B <b>${fmt(a.detected_point_b,2)} V</b></span><span>Open threshold <b>${fmt(a.detected_open_threshold,3)} A</b></span><span>A range <b>${fmt(a.min_point_a,2)}–${fmt(a.max_point_a,2)} V</b></span><span>B range <b>${fmt(a.min_point_b,2)}–${fmt(a.max_point_b,2)} V</b></span></div></div><div class="progress-steps"><span class="done">● DETECTED</span><span class="${a.assigned_to?'done':'pending'}">● ASSIGNED ${a.assigned_to?esc(a.assigned_to):''}</span><span class="${a.acknowledged_by?'done':'pending'}">● ACK ${a.acknowledged_by?esc(a.acknowledged_by):''}</span><span class="${a.resolved_by?'done':'pending'}">● RESOLVED ${a.resolved_by?esc(a.resolved_by):''}</span></div></div>`).join("");
+  if(me.role === "technician") maybeNotifyAssigned(active);
+}
+
+function maybeNotifyAssigned(active){
+  const assigned=active.filter(a=>a.assigned_to===me.username);
+  const newest=assigned[0];
+  const seen=Number(localStorage.getItem("lastAssignedAlert")||0);
+  if(newest && newest.id>seen){
+    const message=`${newest.severity} ${newest.status} in ${newest.zone}. Inspect the assigned zone and acknowledge the alert.`;
+    document.getElementById("techMessage").style.display="flex";
+    setText("techMessageBody",message);
+    localStorage.setItem("lastAssignedAlert",newest.id);
+    if("Notification" in window && Notification.permission === "granted") try{ new Notification("New fault assigned to you",{body:message}); }catch(e){}
+  }
+}
+
+async function alertAction(id,action){
+  try{ const d=await api(`/api/alerts/${id}/${action}`,{method:"POST"}); document.getElementById("controlMsg").textContent=d.message||"Action completed."; await loadAlerts(); }
+  catch(e){ alert(e.message); }
+}
+
+async function command(url,label){
+  const box=document.getElementById("controlMsg"); box.textContent=label+"...";
+  try{
+    const d=await api(url,{method:"POST"});
+    const initial=String(d.result||"").toUpperCase();
+    if(d.command_id && ["QUEUED","QUEUED_FOR_EDGE","CLAIMED","SENT"].includes(initial)){
+      box.textContent=label+" command queued. Waiting for Arduino...";
+      const deadline=Date.now()+20000;
+      let final=null;
+      while(Date.now()<deadline){
+        await new Promise(r=>setTimeout(r,600));
+        try{ final=await api(`/api/commands/${d.command_id}`); }catch(e){ break; }
+        const st=String(final.status||"").toUpperCase();
+        if(st==="COMPLETED" || st==="FAILED") break;
+      }
+      if(final && String(final.status||"").toUpperCase()==="COMPLETED") box.textContent=final.result||label+" completed.";
+      else if(final && String(final.status||"").toUpperCase()==="FAILED") box.textContent=(final.result==="ACK_TIMEOUT"?"Arduino did not acknowledge the command in time. Check the gateway/serial connection and try again.":(final.result||label+" failed."));
+      else box.textContent="Arduino is still processing the command. Check the command log before retrying.";
+    }else{
+      box.textContent=d.message||((label)+": "+(d.result||"accepted"));
+    }
+    await loadLive(); await loadAlerts(); await loadLogs();
+  }catch(e){ box.textContent="Command rejected: "+e.message; }
+}
+document.getElementById("tripBtn").onclick=()=>command("/api/power/trip","Emergency trip");
+document.getElementById("restoreBtn").onclick=()=>command("/api/power/restore","Restore");
+document.getElementById("zoneCalBtn").onclick=()=>command("/api/calibrate/zones","Zone calibration");
+document.getElementById("startupCalBtn").onclick=()=>{
+  if(liveData && liveData.relay === "ON" && !confirm("Power is ON. Startup calibration will turn power OFF while it runs. Continue?")) return;
+  command("/api/calibrate/startup","Startup calibration");
+};
+document.getElementById("cancelCalBtn").onclick=()=>command("/api/calibrate/cancel","Cancel calibration");
+
+async function createService(){
+  const payload={zone:document.getElementById("serviceZone").value,priority:document.getElementById("servicePriority").value,title:document.getElementById("serviceTitle").value,description:document.getElementById("serviceDescription").value};
+  try{ await api("/api/service",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}); document.getElementById("serviceMsg").textContent="Service ticket created."; await loadServices(); }
+  catch(e){ document.getElementById("serviceMsg").textContent=e.message; }
+}
+async function closeTicket(id){ try{ await api(`/api/service/${id}/close`,{method:"POST"}); await loadServices(); }catch(e){ alert(e.message); } }
+async function loadServices(){
+  const rows=await api("/api/service"); const box=document.getElementById("services");
+  if(!rows.length){box.innerHTML='<div class="empty">No open service tickets.</div>';return;}
+  box.innerHTML=rows.map(x=>`<div class="ticket"><div><b>#${x.id} ${esc(x.zone)} • ${esc(x.priority)}</b> — ${esc(x.title)}<div class="muted">${esc(x.description)}</div><small>Assigned: ${esc(x.assigned_to||"UNASSIGNED")} • Created by ${esc(x.created_by)}</small></div>${me.role!=="viewer"?`<button onclick="closeTicket(${x.id})">CLOSE</button>`:""}</div>`).join("");
+}
+async function loadTechnicians(){
+  const rows=await api("/api/technicians"); const byZone={"ZONE A":"--","ZONE B":"--","ZONE C":"--"};
+  rows.filter(x=>x.active).forEach(x=>{if(x.technician_zone==="ALL")Object.keys(byZone).forEach(z=>{if(byZone[z]==="--")byZone[z]=x.username;});else if(byZone[x.technician_zone]==="--")byZone[x.technician_zone]=x.username;});
+  setText("techA",byZone["ZONE A"]);setText("techB",byZone["ZONE B"]);setText("techC",byZone["ZONE C"]);
+}
+async function loadUsers(){ if(!me||(me.role!=="admin"&&me.role!=="manager"))return; const rows=await api("/api/users"); document.getElementById("users").innerHTML = rows.map(x => `
+  <div class="user-row">
+    <span>
+      <b>${esc(x.username)}</b> • ${esc(x.role)}
+      ${x.technician_zone ? "• " + esc(x.technician_zone) : ""}
+    </span>
+
+    <span>
+      ${x.active ? "ACTIVE" : "BLOCKED"}
+
+      ${me.role === "manager" && x.id !== me.id && x.role !== "manager"
+        ? (x.active
+            ? `<button class="ghost" onclick="setUserBlocked(${x.id}, '${esc(x.username)}', true)">BLOCK</button>`
+            : `<button class="ghost" onclick="setUserBlocked(${x.id}, '${esc(x.username)}', false)">UNBLOCK</button>`)
+        : ""}
+    </span>
+  </div>
+`).join("");}
+async function setUserBlocked(userId, username, block){
+  if(!confirm(`${block ? "Block" : "Unblock"} user "${username}"?`)) return;
+  try{
+    await api(`/api/users/${userId}/${block ? "block" : "unblock"}`, { method: "POST" });
+    await loadUsers();
+  }catch(err){
+    alert(err.message || `Failed to ${block ? "block" : "unblock"} user.`);
+  }
+}
+async function createUser(){
+  const username = document.getElementById("newUsername").value.trim();
+  const password = document.getElementById("newPassword").value;
+  const role = document.getElementById("newRole").value;
+  const msg = document.getElementById("userMsg");
+
+  msg.textContent = "";
+
+  if(!username || !password){
+    msg.textContent = "Username and password are required.";
+    return;
+  }
+
+  if(password.length < 8){
+    msg.textContent = "Password must be at least 8 characters.";
+    return;
+  }
+
+  try{
+    await api("/api/users", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    username: username,
+    password: password,
+    role: role
+  })
+});
+
+    msg.textContent = "User created successfully.";
+
+    document.getElementById("newUsername").value = "";
+    document.getElementById("newPassword").value = "";
+
+    await loadUsers();
+
+  }catch(err){
+    msg.textContent = err.message || "Failed to create user.";
+  }
+}
+async function loadLogs(){
+  if(!me||!["admin","manager"].includes(me.role)){document.getElementById("logsPanel").style.display="none";return;}
+  document.getElementById("logsPanel").style.display="block";
+  try{
+    const [events,commands]=await Promise.all([api("/api/events"),api("/api/commands")]);
+    document.getElementById("eventRows").innerHTML=events.slice(0,25).map(x=>`<tr><td>${esc(dt(x.created_at))}</td><td>${esc(x.username||"")}</td><td>${esc(x.event_type)}</td><td>${esc(x.details||"")}</td></tr>`).join("");
+    document.getElementById("commandRows").innerHTML=commands.slice(0,25).map(x=>`<tr><td>#${esc(x.id)}</td><td>${esc(dt(x.created_at))}</td><td>${esc(x.requested_by)}</td><td>${esc(x.command)}</td><td><span class="state-chip ${statusClass(x.status)}">${esc(x.status)}</span></td><td>${esc(x.result||"")}</td></tr>`).join("");
+  }catch(e){ document.getElementById("eventRows").innerHTML=`<tr><td colspan="4">${esc(e.message)}</td></tr>`; }
+}
+async function enableNotifications(){ if(me.role!=="technician")return; if("Notification" in window&&Notification.permission==="default")try{await Notification.requestPermission();}catch(e){} }
+async function refreshCore(){
+  if(refreshInFlight) return;
+  refreshInFlight=true;
+  try{
+    await loadLive();
+    await loadAlerts(liveData);
+    lastRefreshError="";
+  }catch(e){
+    if(lastRefreshError !== e.message){ console.log(e); lastRefreshError=e.message; }
+  }finally{ refreshInFlight=false; }
+}
+async function refreshHistory(){try{await loadHistory();}catch(e){console.log(e);}}
+async function refreshServices(){try{await loadServices();await loadTechnicians();await loadUsers();}catch(e){console.log(e);}}
+(async function start(){
+  await loadMe();
+  await enableNotifications();
+  await refreshCore();
+  await refreshHistory();
+  await refreshServices();
+  await loadLogs();
+  setInterval(refreshCore,1000);
+  setInterval(refreshHistory,2500);
+  setInterval(refreshServices,8000);
+  setInterval(loadLogs,5000);
+})();
+</script>
+</body>
+</html>
